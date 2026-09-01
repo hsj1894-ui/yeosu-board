@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>여수충무고 스마트 게시판 v9.0</title>
+    <title>여수충무고 스마트 게시판 v10.0</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
@@ -18,7 +18,6 @@
         @keyframes slideUp { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
         .keep-line-break { white-space: pre-wrap; word-break: break-all; }
         .font-mono-custom { font-family: 'Courier New', Courier, monospace; }
-        /* 저장 버튼 애니메이션 */
         .save-btn:active { transform: scale(0.95); }
     </style>
 </head>
@@ -26,7 +25,7 @@
     <div id="root"></div>
 
     <script type="text/babel">
-        const { useState, useEffect, useRef } = React;
+        const { useState, useEffect } = React;
 
         const SUPABASE_URL = "https://qxvjvtojvkjovxhsjlun.supabase.co"; 
         const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF4dmp2dG9qdmtqb3Z4aHNqbHVuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc2OTY1MTAsImV4cCI6MjEwMzI3MjUxMH0.aY_fVmf6zZOzcmZJwCY2KBuCttXv0S9K_ihtnViNmRw"; 
@@ -43,6 +42,31 @@
             }
         };
 
+        // --- [추가: 이미지 압축 유틸리티] ---
+        const compressImage = (base64Str) => {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.src = base64Str;
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    let width = img.width;
+                    let height = img.height;
+                    const max_size = 1200; // 가로세로 최대 1200px로 제한
+
+                    if (width > height) {
+                        if (width > max_size) { height *= max_size / width; width = max_size; }
+                    } else {
+                        if (height > max_size) { width *= max_size / height; height = max_size; }
+                    }
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+                    resolve(canvas.toDataURL('image/jpeg', 0.7)); // 품질을 70%로 낮춰 용량 대폭 축소
+                };
+            });
+        };
+
         const fetchAutoMeal = async () => {
             try {
                 const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -55,29 +79,17 @@
             } catch (e) { return null; }
         };
 
-        // --- [학생용 화면 컴포넌트] ---
         const DisplayView = ({ initialData }) => {
             const [data, setData] = useState(initialData);
             const [currentSlide, setCurrentSlide] = useState(0);
             const [now, setNow] = useState(new Date());
             const [displayMeal, setDisplayMeal] = useState("로딩 중...");
 
-            // 1. 실시간 데이터 업데이트 감지
             useEffect(() => {
                 const channel = supabaseClient.channel('realtime_board')
                     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'board_data' }, 
-                        p => { if(p.new && p.new.content) setData(p.new.content); })
-                    .subscribe();
+                        p => { if(p.new && p.new.content) setData(p.new.content); }).subscribe();
                 return () => supabaseClient.removeChannel(channel);
-            }, []);
-
-            // 2. 안전장치: 10분마다 서버에서 데이터를 강제로 새로 가져옴 (새로고침 없이)
-            useEffect(() => {
-                const refreshTimer = setInterval(async () => {
-                    const freshData = await DataService.load();
-                    if (freshData) setData(freshData);
-                }, 600000); // 10분
-                return () => clearInterval(refreshTimer);
             }, []);
 
             useEffect(() => {
@@ -100,8 +112,8 @@
             }, [data.settings.slideInterval, slides.length]);
 
             const ddayTarget = new Date(data.settings.ddayDate);
-            const dday = Math.ceil((new Date(now.getFullYear(), now.getMonth(), now.getDate())) - ddayTarget);
-            const realDDay = Math.abs(Math.round((ddayTarget - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / (1000*60*60*24)));
+            const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            const realDDay = Math.round((ddayTarget - today) / (1000*60*60*24));
 
             const currentType = slides[currentSlide];
 
@@ -130,7 +142,7 @@
                         {currentType === 'DDAY' && (
                             <div className="slide-enter text-center px-10">
                                 <h2 className="text-8xl font-black mb-20 text-slate-400 italic">2027 수능일</h2>
-                                <div className="card p-24 py-40 bg-white border-[10px] border-blue-600">
+                                <div className="card p-24 py-40 bg-white border-[10px] border-blue-600 shadow-blue-100">
                                     <p className="text-[140px] font-black text-slate-800 mb-10">11월 19일</p>
                                     <p className="text-[200px] font-black text-blue-600 animate-pulse font-mono-custom">D-{realDDay}</p>
                                 </div>
@@ -139,17 +151,17 @@
                         {currentType === 'MEAL' && (
                             <div className="slide-enter w-full text-center px-10">
                                 <h2 className="text-8xl font-black mb-16 text-green-600">오늘의 점심 메뉴 🍱</h2>
-                                <div className="card p-16 bg-white min-h-[900px] flex items-center justify-center border-t-[20px] border-green-500">
+                                <div className="card p-16 bg-white min-h-[900px] flex items-center justify-center border-t-[20px] border-green-500 text-center">
                                     <p className="text-[72px] font-black leading-[1.8] text-slate-700 keep-line-break">{displayMeal.split(',').join('\n')}</p>
                                 </div>
                             </div>
                         )}
                         {currentType === 'NOTICE' && (
                             <div className="slide-enter w-full px-10">
-                                <h2 className="text-8xl font-black mb-20 text-orange-500 text-center text-center">알림판</h2>
-                                <div className="space-y-12">
+                                <h2 className="text-8xl font-black mb-20 text-orange-500 text-center">알림판</h2>
+                                <div className="space-y-12 text-left">
                                     {data.notices.map(n => (
-                                        <div key={n.id} className="card p-20 border-l-[40px] border-orange-500 shadow-xl text-left"><p className="text-7xl font-bold leading-snug keep-line-break">{n.content}</p></div>
+                                        <div key={n.id} className="card p-20 border-l-[40px] border-orange-500 shadow-xl"><p className="text-7xl font-bold leading-snug keep-line-break">{n.content}</p></div>
                                     ))}
                                 </div>
                             </div>
@@ -157,9 +169,9 @@
                         {currentType === 'SCHEDULE' && (
                             <div className="slide-enter w-full px-10">
                                 <h2 className="text-8xl font-black mb-20 text-center text-blue-600 underline underline-offset-[25px]">주요 학사 일정</h2>
-                                <div className="space-y-10">
+                                <div className="space-y-10 text-left">
                                     {data.schedules.map(s => (
-                                        <div key={s.id} className="card p-10 flex items-center shadow-lg border-2 border-slate-50 text-left">
+                                        <div key={s.id} className="card p-10 flex items-center shadow-lg border-2 border-slate-50">
                                             <div className="bg-blue-100 text-blue-700 font-black text-5xl px-8 py-6 rounded-[30px] min-w-[380px] text-center mr-10 shadow-inner">{s.dateText}</div>
                                             <div className="text-6xl font-bold text-slate-800 leading-tight">{s.title}</div>
                                         </div>
@@ -180,13 +192,11 @@
             );
         };
 
-        // --- [관리자 화면 컴포넌트] ---
         const AdminView = ({ initialData }) => {
-            const [localData, setLocalData] = useState(initialData); // 임시 저장용
+            const [localData, setLocalData] = useState(initialData);
             const [activeTab, setActiveTab] = useState('settings');
-            const [saveStatus, setSaveStatus] = useState('idle'); // idle, saving, success
+            const [saveStatus, setSaveStatus] = useState('idle');
 
-            // [핵심] 수동 저장 함수
             const handleSaveAll = async () => {
                 try {
                     setSaveStatus('saving');
@@ -194,20 +204,19 @@
                     setSaveStatus('success');
                     setTimeout(() => setSaveStatus('idle'), 3000);
                 } catch (e) {
-                    alert("저장 실패: " + e.message);
+                    alert("저장 실패: 이미지 용량이 너무 클 수 있습니다. 이미지를 삭제하고 다시 시도해보세요.");
                     setSaveStatus('idle');
                 }
             };
-
-            const updateLocal = (newData) => setLocalData(newData);
 
             const handleImages = (e) => {
                 const files = Array.from(e.target.files);
                 files.forEach(file => {
                     const reader = new FileReader();
-                    reader.onloadend = () => {
+                    reader.onloadend = async () => {
+                        const compressed = await compressImage(reader.result);
                         const currentImages = localData.settings.noticeImages || [];
-                        updateLocal({ ...localData, settings: { ...localData.settings, noticeImages: [...currentImages, reader.result] } });
+                        setLocalData({ ...localData, settings: { ...localData.settings, noticeImages: [...currentImages, compressed] } });
                     };
                     reader.readAsDataURL(file);
                 });
@@ -215,18 +224,12 @@
 
             return (
                 <div className="p-8 max-w-4xl mx-auto bg-white min-h-screen border shadow-2xl relative">
-                    {/* 상단 고정 바 */}
                     <div className="sticky top-0 bg-white z-10 border-b pb-6 mb-10 flex justify-between items-center">
                         <div>
-                            <h1 className="text-3xl font-black text-blue-600">관리자 모드 v9.0</h1>
-                            <p className="text-sm text-slate-400">내용을 수정한 뒤 반드시 아래 저장 버튼을 누르세요.</p>
+                            <h1 className="text-3xl font-black text-blue-600">관리자 모드 v10.0</h1>
                         </div>
                         <div className="flex gap-3">
-                            <button 
-                                onClick={handleSaveAll}
-                                disabled={saveStatus === 'saving'}
-                                className={`px-8 py-4 rounded-2xl font-black text-xl shadow-xl transition-all save-btn ${saveStatus === 'saving' ? 'bg-slate-400' : saveStatus === 'success' ? 'bg-green-600' : 'bg-blue-600'} text-white`}
-                            >
+                            <button onClick={handleSaveAll} disabled={saveStatus === 'saving'} className={`px-8 py-4 rounded-2xl font-black text-xl shadow-xl transition-all save-btn ${saveStatus === 'saving' ? 'bg-slate-400' : saveStatus === 'success' ? 'bg-green-600' : 'bg-blue-600'} text-white`}>
                                 {saveStatus === 'saving' ? '⏳ 저장 중...' : saveStatus === 'success' ? '✅ 저장 완료!' : '💾 모든 변경사항 저장하기'}
                             </button>
                             <button onClick={()=>window.location.hash=""} className="bg-slate-800 text-white px-6 py-4 rounded-2xl font-bold">화면 보기</button>
@@ -245,44 +248,44 @@
                         <div className="space-y-8">
                             <div className="bg-green-50 p-6 rounded-3xl border border-green-200 flex items-center justify-between">
                                 <span className="text-xl font-bold text-green-800">🍱 오늘 급식 슬라이드 표시</span>
-                                <input type="checkbox" className="w-10 h-10 cursor-pointer" checked={localData.settings.showMeal} onChange={(e)=>updateLocal({...localData, settings:{...localData.settings, showMeal: e.target.checked}})} />
+                                <input type="checkbox" className="w-10 h-10 cursor-pointer" checked={localData.settings.showMeal} onChange={(e)=>setLocalData({...localData, settings:{...localData.settings, showMeal: e.target.checked}})} />
                             </div>
                             <div className="bg-blue-50 p-6 rounded-3xl border border-blue-200">
                                 <label className="block mb-2 font-bold text-blue-800">첫 화면 문구</label>
-                                <textarea className="w-full p-4 border rounded-xl" rows="4" value={localData.settings.mainTitle} onChange={(e)=>updateLocal({...localData, settings:{...localData.settings, mainTitle: e.target.value}})} />
+                                <textarea className="w-full p-4 border rounded-xl" rows="4" value={localData.settings.mainTitle} onChange={(e)=>setLocalData({...localData, settings:{...localData.settings, mainTitle: e.target.value}})} />
                             </div>
                             <div className="bg-red-50 p-6 rounded-3xl border border-red-200">
-                                <label className="block mb-2 font-bold text-red-800">급식 수동 입력</label>
-                                <textarea className="w-full p-4 border rounded-xl" rows="2" value={localData.settings.manualMeal} onChange={(e)=>updateLocal({...localData, settings:{...localData.settings, manualMeal: e.target.value}})} />
+                                <label className="block mb-2 font-bold text-red-800 text-lg">급식 수동 입력</label>
+                                <textarea className="w-full p-4 border rounded-xl" rows="2" value={localData.settings.manualMeal} onChange={(e)=>setLocalData({...localData, settings:{...localData.settings, manualMeal: e.target.value}})} />
                             </div>
                             <div className="grid grid-cols-2 gap-4">
-                                <div><label className="font-bold">수능일</label><input type="date" className="w-full p-4 border rounded-xl" value={localData.settings.ddayDate} onChange={(e)=>updateLocal({...localData, settings:{...localData.settings, ddayDate: e.target.value}})} /></div>
-                                <div><label className="font-bold">학교명</label><input className="w-full p-4 border rounded-xl" value={localData.settings.schoolName} onChange={(e)=>updateLocal({...localData, settings:{...localData.settings, schoolName: e.target.value}})} /></div>
+                                <div><label className="font-bold">수능일</label><input type="date" className="w-full p-4 border rounded-xl" value={localData.settings.ddayDate} onChange={(e)=>setLocalData({...localData, settings:{...localData.settings, ddayDate: e.target.value}})} /></div>
+                                <div><label className="font-bold">학교명</label><input className="w-full p-4 border rounded-xl" value={localData.settings.schoolName} onChange={(e)=>setLocalData({...localData, settings:{...localData.settings, schoolName: e.target.value}})} /></div>
                             </div>
                         </div>
                     )}
 
                     {activeTab === 'notices' && (
                         <div className="space-y-4">
-                            <textarea id="ni" className="w-full p-4 border rounded-xl" rows="3" placeholder="새 공지사항" />
-                            <button onClick={()=>{if(ni.value){updateLocal({...localData, notices:[...localData.notices, {id:Date.now(), content: ni.value}]}); ni.value=''}}} className="w-full bg-orange-500 text-white p-4 rounded-xl font-bold">리스트에 추가 (저장은 나중에)</button>
-                            {localData.notices.map(n => <div key={n.id} className="p-4 border rounded-xl flex justify-between items-center shadow-sm font-bold"><span className="keep-line-break">{n.content}</span><button onClick={()=>updateLocal({...localData, notices:localData.notices.filter(i=>i.id!==n.id)})} className="text-red-500 font-bold ml-4">삭제</button></div>)}
+                            <textarea id="ni" className="w-full p-4 border rounded-xl shadow-inner" rows="3" placeholder="새 공지사항" />
+                            <button onClick={()=>{if(ni.value){setLocalData({...localData, notices:[...localData.notices, {id:Date.now(), content: ni.value}]}); ni.value=''}}} className="w-full bg-orange-500 text-white p-4 rounded-xl font-bold">리스트에 추가</button>
+                            {localData.notices.map(n => <div key={n.id} className="p-4 border rounded-xl flex justify-between items-center shadow-sm font-bold"><span className="keep-line-break text-left">{n.content}</span><button onClick={()=>setLocalData({...localData, notices:localData.notices.filter(i=>i.id!==n.id)})} className="text-red-500 font-bold ml-4">삭제</button></div>)}
                         </div>
                     )}
 
                     {activeTab === 'schedules' && (
                         <div className="space-y-4">
-                            <input id="st" className="w-full p-4 border rounded-xl" placeholder="일정 이름" />
-                            <input id="sd" className="w-full p-4 border rounded-xl" placeholder="날짜 (9/4(수))" />
-                            <button onClick={()=>{if(st.value && sd.value){updateLocal({...localData, schedules:[...localData.schedules, {id:Date.now(), title: st.value, dateText: sd.value}]}); st.value=''; sd.value=''}}} className="w-full bg-blue-600 text-white p-4 rounded-xl font-bold">리스트에 추가 (저장은 나중에)</button>
-                            {localData.schedules.map(s => <div key={s.id} className="p-4 border rounded-xl flex justify-between items-center shadow-sm font-bold"><span>[{s.dateText}] {s.title}</span><button onClick={()=>updateLocal({...localData, schedules:localData.schedules.filter(i=>i.id!==s.id)})} className="text-red-500 font-bold ml-4">삭제</button></div>)}
+                            <input id="st" className="w-full p-4 border rounded-xl shadow-inner" placeholder="일정 이름" />
+                            <input id="sd" className="w-full p-4 border rounded-xl shadow-inner" placeholder="날짜 (9/4(수))" />
+                            <button onClick={()=>{if(st.value && sd.value){setLocalData({...localData, schedules:[...localData.schedules, {id:Date.now(), title: st.value, dateText: sd.value}]}); st.value=''; sd.value=''}}} className="w-full bg-blue-600 text-white p-4 rounded-xl font-bold">리스트에 추가</button>
+                            {localData.schedules.map(s => <div key={s.id} className="p-4 border rounded-xl flex justify-between items-center shadow-sm font-bold"><span>[{s.dateText}] {s.title}</span><button onClick={()=>setLocalData({...localData, schedules:localData.schedules.filter(i=>i.id!==s.id)})} className="text-red-500 font-bold ml-4 text-center">삭제</button></div>)}
                         </div>
                     )}
 
                     {activeTab === 'image' && (
                         <div className="space-y-6">
                             <div className="bg-purple-50 p-8 rounded-3xl border-2 border-dashed border-purple-200 text-center">
-                                <label className="block mb-4 font-black text-purple-700 text-xl text-center">📸 이미지 추가</label>
+                                <label className="block mb-4 font-black text-purple-700 text-xl text-center">📸 이미지 추가 (용량 자동 최적화)</label>
                                 <input type="file" accept="image/*" multiple onChange={handleImages} className="mb-4" />
                             </div>
                             <div className="grid grid-cols-2 gap-4">
@@ -292,7 +295,7 @@
                                         <button onClick={() => {
                                             const newImages = [...localData.settings.noticeImages];
                                             newImages.splice(idx, 1);
-                                            updateLocal({...localData, settings:{...localData.settings, noticeImages: newImages}});
+                                            setLocalData({...localData, settings:{...localData.settings, noticeImages: newImages}});
                                         }} className="absolute top-2 right-2 bg-red-600 text-white p-2 rounded-full font-bold">X</button>
                                     </div>
                                 ))}
